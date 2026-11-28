@@ -1,0 +1,42 @@
+@import "tailwindcss";
+
+@theme {
+  --font-script: "Great Vibes", cursive;
+  --font-display: "Cinzel", Georgia, serif;
+  --font-serif: "Cormorant Garamond", Georgia, serif;
+}
+
+:root {
+  --obsidian: #141210;
+  --obsidian-surface: #1c1916;
+  --ivory: #faf7f2;
+  --ivory-surface: #f3ede3;
+  --ink: #1c1917;
+  --ink-secondary: #57534e;
+  --ink-muted: #8c857b;
+  --gold: #b68d40;
+  --gold-light: #d4b475;
+  --marigold: #d97706;
+}
+
+html {
+  scroll-behavior: auto;
+  background-color: var(--obsidian);
+  color: #f5f0e6;
+}
+
+body {
+  font-family: var(--font-serif);
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle paper grain overlay for tactile stationery feel */
+.paper-grain {
+  background-image: radial-gradient(rgba(28, 25, 23, 0.035) 1px, transparent 0);
+  background-size: 24px 24px;
+}
