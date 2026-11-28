@@ -1,11 +1,6 @@
 import React, { useRef } from "react";
-import {
-  motion,
-  useMotionValue,
-  useScroll,
-  useSpring,
-  useTransform,
-} from "motion/react";
+import { motion, useScroll, useTransform } from "motion/react";
+import { useTilt3D } from "@/lib/useTilt3D";
 
 interface Card3DWrapperProps {
   children: React.ReactNode;
@@ -14,8 +9,10 @@ interface Card3DWrapperProps {
 }
 
 /**
- * Interactive 3D stationery card driven by BOTH scroll progression
- * (3D tilt-in & rise as you scroll) and pointer/touch drag.
+ * 3D Book Page-Turn Stationery Card:
+ *  - Hinged along the left spine (`transformOrigin: "left center"`)
+ *  - Smoothly turns open (`rotateY: 32deg -> 0deg -> -18deg`) as you scroll
+ *  - Reacts to mobile gyroscope / desktop pointer tilt like a 3D hologram
  */
 export const Card3DWrapper: React.FC<Card3DWrapperProps> = ({
   children,
@@ -23,60 +20,43 @@ export const Card3DWrapper: React.FC<Card3DWrapperProps> = ({
   accent = "gold",
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const cardRef = useRef<HTMLDivElement | null>(null);
+  const { tiltX, tiltY } = useTilt3D();
 
-  // Scroll-linked 3D card presentation
   const { scrollYProgress } = useScroll({
     target: containerRef,
     offset: ["start end", "end start"],
   });
 
-  const scrollRotateX = useTransform(
+  // 3D book page turn along left spine
+  const pageTurnY = useTransform(
     scrollYProgress,
-    [0, 0.35, 0.65, 1],
-    [20, 0, 0, -14]
+    [0, 0.28, 0.68, 1],
+    [34, 0, 0, -24]
   );
-  const scrollRotateY = useTransform(
+  const pageTiltX = useTransform(
     scrollYProgress,
-    [0, 0.35, 0.65, 1],
-    [-8, 0, 0, 6]
+    [0, 0.28, 0.68, 1],
+    [8, 0, 0, -6]
   );
-  const scrollScale = useTransform(
+  const pageScale = useTransform(
     scrollYProgress,
-    [0, 0.32, 0.68, 1],
-    [0.88, 1, 1, 0.92]
+    [0, 0.26, 0.72, 1],
+    [0.9, 1, 1, 0.93]
   );
-  const scrollOpacity = useTransform(
+  const pageOpacity = useTransform(
     scrollYProgress,
-    [0, 0.2, 0.82, 1],
-    [0.15, 1, 1, 0.25]
+    [0, 0.16, 0.84, 1],
+    [0.15, 1, 1, 0.3]
+  );
+  const spineShadowOpacity = useTransform(
+    scrollYProgress,
+    [0, 0.28, 0.68, 1],
+    [0.32, 0.08, 0.08, 0.28]
   );
 
-  // Interactive finger/pointer tilt
-  const rawX = useMotionValue(0);
-  const rawY = useMotionValue(0);
-
-  const pointerRotateY = useSpring(useTransform(rawX, [-0.5, 0.5], [-8, 8]), {
-    stiffness: 180,
-    damping: 22,
-  });
-  const pointerRotateX = useSpring(useTransform(rawY, [-0.5, 0.5], [8, -8]), {
-    stiffness: 180,
-    damping: 22,
-  });
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const el = cardRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    rawX.set((e.clientX - rect.left) / rect.width - 0.5);
-    rawY.set((e.clientY - rect.top) / rect.height - 0.5);
-  };
-
-  const handlePointerLeave = () => {
-    rawX.set(0);
-    rawY.set(0);
-  };
+  // Subtle holographic phone-tilt depth
+  const holoRotateY = useTransform(tiltX, [-0.5, 0.5], [-5, 5]);
+  const holoRotateX = useTransform(tiltY, [-0.5, 0.5], [4, -4]);
 
   const borderColor =
     accent === "marigold" ? "border-[#D97706]/50" : "border-[#B68D40]/50";
@@ -84,34 +64,36 @@ export const Card3DWrapper: React.FC<Card3DWrapperProps> = ({
     accent === "marigold" ? "border-[#D97706]/25" : "border-[#B68D40]/25";
 
   return (
-    <div
-      ref={containerRef}
-      style={{ perspective: "1400px" }}
-      className="w-full"
-    >
+    <div ref={containerRef} className="w-full" style={{ perspective: "1600px" }}>
       <motion.div
         style={{
-          rotateX: scrollRotateX,
-          rotateY: scrollRotateY,
-          scale: scrollScale,
-          opacity: scrollOpacity,
+          rotateY: pageTurnY,
+          rotateX: pageTiltX,
+          scale: pageScale,
+          opacity: pageOpacity,
+          transformOrigin: "left center",
           transformStyle: "preserve-3d",
         }}
+        className="will-change-transform"
       >
         <motion.div
-          ref={cardRef}
-          onPointerMove={handlePointerMove}
-          onPointerLeave={handlePointerLeave}
           style={{
-            rotateX: pointerRotateX,
-            rotateY: pointerRotateY,
+            rotateY: holoRotateY,
+            rotateX: holoRotateX,
             transformStyle: "preserve-3d",
           }}
-          className={`relative rounded-2xl border ${borderColor} bg-[#FBF7EE] p-2.5 text-[#1C1917] shadow-[0_32px_80px_-15px_rgba(0,0,0,0.7)] ${className}`}
+          className={`relative overflow-hidden rounded-r-2xl rounded-l-md border ${borderColor} bg-[#FBF7EE] p-2.5 text-[#1C1917] shadow-[0_32px_80px_-15px_rgba(0,0,0,0.72)] ${className}`}
         >
+          {/* Left-edge book spine crease shadow */}
+          <motion.div
+            style={{ opacity: spineShadowOpacity }}
+            className="pointer-events-none absolute inset-y-0 left-0 w-7 bg-gradient-to-r from-[#1C1917]/35 via-[#1C1917]/10 to-transparent"
+            aria-hidden="true"
+          />
+
           {/* Double inner letterpress border matching the physical card */}
           <div
-            className={`paper-grain relative rounded-xl border ${innerBorder} px-5 py-7 sm:px-8 sm:py-9`}
+            className={`paper-grain relative rounded-r-xl rounded-l-sm border ${innerBorder} px-5 py-7 sm:px-8 sm:py-9`}
           >
             {children}
           </div>

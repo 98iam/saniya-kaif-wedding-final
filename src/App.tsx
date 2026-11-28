@@ -2,16 +2,17 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import Lenis from "lenis";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import confetti from "canvas-confetti";
 import { motion, AnimatePresence, useScroll, useSpring } from "motion/react";
-import { Check, ChevronDown, Copy, Phone, Share2 } from "lucide-react";
+import { ChevronDown, Phone, Share2 } from "lucide-react";
 import { WEDDING_DATA } from "@/data/wedding";
 import { weddingAudio } from "@/lib/audio";
+import { requestGyroPermission } from "@/lib/useTilt3D";
 import { SkCrest } from "@/components/SkCrest";
 import { ScrollSequenceCanvas } from "@/components/ScrollSequenceCanvas";
 import { AudioToggle } from "@/components/AudioToggle";
 import { RsvpDialog } from "@/components/RsvpDialog";
 import { ThreePetalsOverlay } from "@/components/ThreePetalsOverlay";
+import { MeetTheBride3D } from "@/components/MeetTheBride3D";
 import {
   CardPageFour,
   CardPageOne,
@@ -25,21 +26,14 @@ export function App() {
   const coverZoneRef = useRef<HTMLDivElement | null>(null);
   const palaceZoneRef = useRef<HTMLDivElement | null>(null);
   const haldiZoneRef = useRef<HTMLDivElement | null>(null);
-
-  const pageOneRef = useRef<HTMLDivElement | null>(null);
   const lenisRef = useRef<Lenis | null>(null);
 
   const [loadProgress, setLoadProgress] = useState(0);
   const [isReady, setIsReady] = useState(false);
   const [audioOn, setAudioOn] = useState(false);
-  const [hasOpened, setHasOpened] = useState(false);
+  const userMutedRef = useRef(false);
   const [petalMode, setPetalMode] = useState<"nikah" | "haldi">("nikah");
 
-  const [customGuest, setCustomGuest] = useState("");
-  const [customCity, setCustomCity] = useState("");
-  const [copiedLink, setCopiedLink] = useState(false);
-
-  // Subtle top scroll-progress hairline thread
   const { scrollYProgress } = useScroll();
   const scaleX = useSpring(scrollYProgress, {
     stiffness: 140,
@@ -47,7 +41,6 @@ export function App() {
     restDelta: 0.001,
   });
 
-  // Only populate guest name/city when explicitly passed via ?to=
   const guest = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
     const to = params.get("to")?.trim() || "";
@@ -84,7 +77,19 @@ export function App() {
     };
   }, []);
 
-  // Switch 3D petal colors smoothly when entering Haldi
+  // First tap unlocks both romantic background music and iOS gyroscope 3D tilt
+  useEffect(() => {
+    const unlock = () => {
+      requestGyroPermission();
+      if (!userMutedRef.current) {
+        weddingAudio.startAmbient();
+        setAudioOn(true);
+      }
+    };
+    window.addEventListener("pointerdown", unlock, { once: true });
+    return () => window.removeEventListener("pointerdown", unlock);
+  }, []);
+
   useEffect(() => {
     const haldiEl = haldiZoneRef.current;
     if (!haldiEl) return;
@@ -102,27 +107,8 @@ export function App() {
     return () => observer.disconnect();
   }, []);
 
-  const handleOpenInvitation = () => {
-    setHasOpened(true);
-    weddingAudio.playOpenChime();
-    weddingAudio.startAmbient();
-    setAudioOn(true);
-
-    void confetti({
-      particleCount: 45,
-      spread: 60,
-      origin: { y: 0.72 },
-      colors: ["#B68D40", "#D4B475", "#FAF7F2"],
-    });
-
-    if (lenisRef.current && pageOneRef.current) {
-      lenisRef.current.scrollTo(pageOneRef.current, { duration: 2.6 });
-    } else {
-      pageOneRef.current?.scrollIntoView({ behavior: "smooth" });
-    }
-  };
-
   const handleToggleAudio = (next: boolean) => {
+    userMutedRef.current = !next;
     setAudioOn(next);
     if (next) {
       weddingAudio.startAmbient();
@@ -131,23 +117,27 @@ export function App() {
     }
   };
 
-  const personalizedUrl = useMemo(() => {
-    const base = `${window.location.origin}${window.location.pathname}`;
-    const q = new URLSearchParams();
-    if (customGuest.trim()) q.set("to", customGuest.trim());
-    if (customCity.trim()) q.set("city", customCity.trim());
-    const qs = q.toString();
-    return qs ? `${base}?${qs}` : base;
-  }, [customGuest, customCity]);
+  const handleForwardInvite = async () => {
+    const shareUrl = `${window.location.origin}${window.location.pathname}`;
+    const shareText = `In The Name Of Allah — You are warmly invited to the Wedding Ceremony of Saniya & Kaif on Monday, 30 November 2026 in Ahmedabad.`;
 
-  const handleCopyInviteLink = async () => {
-    try {
-      await navigator.clipboard.writeText(personalizedUrl);
-      setCopiedLink(true);
-      window.setTimeout(() => setCopiedLink(false), 2000);
-    } catch {
-      // Fallback ignored
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: "Saniya & Kaif — Wedding Invitation",
+          text: shareText,
+          url: shareUrl,
+        });
+        return;
+      } catch {
+        // User cancelled or unsupported; fallback to WhatsApp
+      }
     }
+
+    const waUrl = `https://wa.me/?text=${encodeURIComponent(
+      `${shareText}\n${shareUrl}`
+    )}`;
+    window.open(waUrl, "_blank", "noopener,noreferrer");
   };
 
   return (
@@ -158,7 +148,7 @@ export function App() {
         className="fixed top-0 left-0 right-0 z-50 h-[2px] bg-[#B68D40]"
       />
 
-      {/* Real-time Three.js 3D Rings, Lanterns, Petals & Gold Dust */}
+      {/* Real-time Three.js 3D Petals & Gold Dust */}
       <ThreePetalsOverlay mode={petalMode} />
 
       {/* Preloader */}
@@ -189,7 +179,7 @@ export function App() {
       <AudioToggle pressed={audioOn} onPressedChange={handleToggleAudio} />
 
       {/* ============================================================
-          CHAPTER 1 (~420dvh): LONG WAX-SEAL ENVELOPE -> 3D PAGE 1 CARD
+          CHAPTER 1: SEAMLESS ENVELOPE -> BOOK COVER (CARD I)
          ============================================================ */}
       <section ref={coverZoneRef} className="relative bg-[#141210]">
         <div className="sticky top-0 h-[100dvh] w-full overflow-hidden">
@@ -240,37 +230,22 @@ export function App() {
                 Monday · 30 November 2026
               </p>
 
-              <div className="mt-5 flex flex-col items-center gap-3">
-                {!hasOpened && (
-                  <button
-                    type="button"
-                    onClick={handleOpenInvitation}
-                    className="min-h-[44px] rounded-full border border-[#B68D40]/65 bg-[#141210]/85 px-7 py-2.5 font-display text-[11px] tracking-[0.2em] uppercase text-[#F5F0E6] backdrop-blur-md transition-colors hover:bg-[#B68D40] hover:text-[#141210]"
-                  >
-                    Open Invitation
-                  </button>
-                )}
-                <div className="flex items-center gap-1.5 text-[11px] tracking-[0.16em] uppercase text-[#F5F0E6]/60">
-                  <span>Scroll slowly to unfold</span>
-                  <ChevronDown className="h-3.5 w-3.5 animate-bounce stroke-[1.5]" />
-                </div>
+              <div className="mt-5 flex items-center gap-1.5 text-[11px] tracking-[0.18em] uppercase text-[#B68D40]">
+                <span>Scroll slowly to unfold</span>
+                <ChevronDown className="h-3.5 w-3.5 animate-bounce stroke-[1.5]" />
               </div>
             </div>
           </div>
 
-          {/* Beat 1B: Extended 3D Seal Release & Flap Opening Glide (160dvh) */}
-          <div className="flex h-[80dvh] items-center justify-center px-6 text-center">
+          {/* Beat 1B: Seamless Seal Release -> directly into Card I Book Cover */}
+          <div className="flex h-[85dvh] items-center justify-center px-6 text-center">
             <p className="font-serif text-base italic text-[#F5F0E6]/70 drop-shadow">
               Breaking the seal...
             </p>
           </div>
-          <div className="h-[80dvh]" aria-hidden="true" />
 
-          {/* Beat 1C: 3D Page 1 Card emerges from the opened envelope */}
-          <div
-            ref={pageOneRef}
-            className="mx-auto flex min-h-[135dvh] max-w-[460px] flex-col items-center justify-center px-4 py-16"
-          >
+          {/* Beat 1C: Card I turns open right as envelope finishes opening */}
+          <div className="mx-auto flex min-h-[125dvh] max-w-[460px] flex-col items-center justify-center px-4 py-12">
             <p className="mb-4 font-display text-[10px] tracking-[0.24em] uppercase text-[#B68D40]">
               The Cover Card
             </p>
@@ -280,14 +255,14 @@ export function App() {
       </section>
 
       {/* ============================================================
-          CHAPTER 2 & 3 (~560dvh): LONG CANDLELIT ARCHWAY -> PAGE 2 & PAGE 3
+          CHAPTER 2 & 3: 30-SECOND MAHAL FLIGHT -> 3D BOOK PAGES II & III
          ============================================================ */}
       <section ref={palaceZoneRef} className="relative bg-[#141210]">
         <div className="sticky top-0 h-[100dvh] w-full overflow-hidden">
           <div className="relative mx-auto h-full w-full max-w-[480px] md:border-x md:border-[#B68D40]/15">
             <ScrollSequenceCanvas
               basePath="frames/palace"
-              frameCount={240}
+              frameCount={420}
               triggerRef={palaceZoneRef}
             />
             <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#141210]/70 via-[#141210]/20 to-[#141210]/85" />
@@ -295,26 +270,28 @@ export function App() {
         </div>
 
         <div className="relative z-10 -mt-[100dvh]">
-          {/* Extended 3D Palace Archway Flight before Card 2 */}
-          <div className="flex h-[120dvh] flex-col items-center justify-center px-6 text-center">
+          <div className="flex h-[90dvh] flex-col items-center justify-center px-6 text-center">
             <p className="font-display text-[11px] tracking-[0.26em] uppercase text-[#B68D40]">
               Insha Allah
             </p>
             <p className="mt-2 font-script text-4xl text-[#F5F0E6]">
-              The Ceremony
+              Entering the Mahal
+            </p>
+          </div>
+          <div className="flex h-[90dvh] items-center justify-center px-6 text-center">
+            <p className="font-serif text-base italic text-[#F5F0E6]/75">
+              Candlelit archways &amp; floating rose petals...
             </p>
           </div>
 
-          {/* Card 2: Nikah Programme (Page 2 of PDF) */}
-          <div className="mx-auto flex min-h-[140dvh] max-w-[460px] flex-col items-center justify-center px-4 py-14">
+          <div className="mx-auto flex min-h-[150dvh] max-w-[460px] flex-col items-center justify-center px-4 py-14">
             <p className="mb-4 font-display text-[10px] tracking-[0.24em] uppercase text-[#B68D40]">
               Nikah &amp; Dinner
             </p>
             <CardPageTwo />
           </div>
 
-          {/* Extended Lantern Courtyard Glide between Card 2 and Card 3 */}
-          <div className="flex h-[110dvh] flex-col items-center justify-center px-6 text-center">
+          <div className="flex h-[90dvh] flex-col items-center justify-center px-6 text-center">
             <p className="font-display text-[11px] tracking-[0.26em] uppercase text-[#B68D40]">
               Together As One Family
             </p>
@@ -322,21 +299,30 @@ export function App() {
               Honouring our elders &amp; loved ones
             </p>
           </div>
+          <div className="h-[90dvh]" aria-hidden="true" />
 
-          {/* Card 3: Family Compliments & Kids' Sweet Words (Page 3 of PDF) */}
-          <div className="mx-auto flex min-h-[140dvh] max-w-[460px] flex-col items-center justify-center px-4 py-14">
+          <div className="mx-auto flex min-h-[150dvh] max-w-[460px] flex-col items-center justify-center px-4 py-14">
             <p className="mb-4 font-display text-[10px] tracking-[0.24em] uppercase text-[#B68D40]">
               Family &amp; Blessings
             </p>
             <CardPageThree />
           </div>
 
-          <div className="h-[50dvh]" aria-hidden="true" />
+          <div className="flex h-[120dvh] items-center justify-center px-6 text-center">
+            <p className="font-serif text-base italic text-[#F5F0E6]/75">
+              Into the heart of the celebration...
+            </p>
+          </div>
         </div>
       </section>
 
       {/* ============================================================
-          CHAPTER 4 (~400dvh): LONG HALDI COURTYARD -> PAGE 4 HALDI CARD
+          CHAPTER 3.5: 3D FLY-THROUGH — MEET THE BRIDE (SANIYA)
+         ============================================================ */}
+      <MeetTheBride3D />
+
+      {/* ============================================================
+          CHAPTER 4: HALDI COURTYARD -> 3D BOOK PAGE IV
          ============================================================ */}
       <section ref={haldiZoneRef} className="relative bg-[#1C1610]">
         <div className="sticky top-0 h-[100dvh] w-full overflow-hidden">
@@ -351,7 +337,6 @@ export function App() {
         </div>
 
         <div className="relative z-10 -mt-[100dvh]">
-          {/* Extended Sunlit Marigold Archway Glide */}
           <div className="flex h-[150dvh] flex-col items-center justify-center px-6 text-center">
             <p className="font-display text-[11px] tracking-[0.26em] uppercase text-[#F59E0B]">
               Friday · 27 November 2026
@@ -376,7 +361,7 @@ export function App() {
       </section>
 
       {/* ============================================================
-          CHAPTER 5: RSVP & PERSONALIZED GUEST LINK GENERATOR
+          CHAPTER 5: RSVP, FORWARD INVITE & LARGE SIGNATURE
          ============================================================ */}
       <section className="paper-grain relative z-30 bg-[#FAF7F2] px-5 py-20 text-[#1C1917]">
         <div className="mx-auto max-w-md text-center">
@@ -391,8 +376,17 @@ export function App() {
             Your presence and duas are the greatest blessing to our family.
           </p>
 
-          <div className="mt-6">
+          <div className="mt-6 flex flex-col items-center gap-3">
             <RsvpDialog defaultName={guest.name} defaultCity={guest.city} />
+
+            <button
+              type="button"
+              onClick={handleForwardInvite}
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-[#1C1917]/20 bg-white/80 px-6 py-2.5 font-display text-[11px] tracking-[0.16em] uppercase text-[#1C1917] transition-colors hover:border-[#B68D40] hover:bg-white"
+            >
+              <Share2 className="h-3.5 w-3.5 stroke-[1.5] text-[#B68D40]" />
+              Forward Invite on WhatsApp
+            </button>
           </div>
 
           <div className="mt-10 border-t border-[#1C1917]/10 pt-7">
@@ -416,46 +410,14 @@ export function App() {
             </div>
           </div>
 
-          {/* Host Personalized Link Builder */}
-          <div className="mt-8 rounded-xl border border-[#1C1917]/10 bg-white/80 p-4 text-left">
-            <div className="flex items-center gap-2 text-xs font-display tracking-[0.14em] uppercase text-[#57534E]">
-              <Share2 className="h-3.5 w-3.5 text-[#B68D40]" />
-              <span>Create Personalized Guest Link</span>
-            </div>
-            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <input
-                type="text"
-                value={customGuest}
-                onChange={(e) => setCustomGuest(e.target.value)}
-                placeholder="Guest name"
-                className="rounded-lg border border-[#1C1917]/15 bg-white px-3 py-2 text-sm text-[#1C1917] focus:border-[#B68D40] focus:outline-none"
-              />
-              <input
-                type="text"
-                value={customCity}
-                onChange={(e) => setCustomCity(e.target.value)}
-                placeholder="City (optional)"
-                className="rounded-lg border border-[#1C1917]/15 bg-white px-3 py-2 text-sm text-[#1C1917] focus:border-[#B68D40] focus:outline-none"
-              />
-            </div>
-            <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg bg-[#FAF7F2] px-3 py-2 text-xs text-[#57534E]">
-              <span className="truncate">{personalizedUrl}</span>
-              <button
-                type="button"
-                onClick={handleCopyInviteLink}
-                className="inline-flex shrink-0 items-center gap-1 font-medium text-[#1C1917]"
-              >
-                {copiedLink ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 text-[#B68D40]" /> Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" /> Copy
-                  </>
-                )}
-              </button>
-            </div>
+          {/* Large prominent "Created by Mofik" signature */}
+          <div className="mt-12 border-t border-[#B68D40]/30 pt-8">
+            <p className="font-display text-xs tracking-[0.26em] uppercase text-[#8C6239]">
+              Created By
+            </p>
+            <p className="mt-1 font-script text-4xl sm:text-5xl text-[#1C1917]">
+              Mofik
+            </p>
           </div>
         </div>
       </section>
